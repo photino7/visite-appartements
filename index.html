@@ -105,8 +105,9 @@ function addSurroundings(street,minX,maxX,minZ,maxZ){
   const tPoly=plan.terrace.map(pos), tMinX=Math.min(...tPoly.map(p=>p.x)), tMaxX=Math.max(...tPoly.map(p=>p.x)), tMinZ=Math.min(...tPoly.map(p=>p.y)), tMaxZ=Math.max(...tPoly.map(p=>p.y)), tCx=(tMinX+tMaxX)/2, tCz=(tMinZ+tMaxZ)/2;
   if(plan.name.startsWith('B43')){
     // Encadré de repérage : bâtiment principal sélectionné à droite, barre horizontale à gauche, petit volume au-dessus.
-    addNeighborFootprint([[tMinX-12.8,tCz-1.9],[tMinX-3.8,tCz-1.9],[tMinX-3.8,tCz+3.5],[tMinX-12.8,tCz+3.5]],street,{windowSides:['east','south','north'],name:'Barre horizontale voisine'});
-    addNeighborFootprint([[tMinX-8.1,tMinZ-8.7],[tMinX-4.4,tMinZ-8.7],[tMinX-4.4,tMinZ-5.0],[tMinX-8.1,tMinZ-5.0]],street,{windowSides:['south','east'],name:'Petit bâtiment nord-ouest'});
+    // Important : ces volumes restent hors de l’emprise de l’appartement visité.
+    addNeighborFootprint([[minX-13.2,tCz-.8],[minX-4.2,tCz-.8],[minX-4.2,tCz+4.2],[minX-13.2,tCz+4.2]],street,{windowSides:['east','south','north'],name:'Barre horizontale voisine'});
+    addNeighborFootprint([[minX-8.0,tMinZ-8.7],[minX-4.3,tMinZ-8.7],[minX-4.3,tMinZ-5.0],[minX-8.0,tMinZ-5.0]],street,{windowSides:['south','east'],name:'Petit bâtiment nord-ouest'});
   }else if(plan.name.startsWith('B21')){
     // Encadré de repérage : bâtiment sélectionné à droite, autre barre horizontale à gauche.
     addNeighborFootprint([[tMinX-12.5,tCz-2.1],[tMinX-4.0,tCz-2.1],[tMinX-4.0,tCz+3.4],[tMinX-12.5,tCz+3.4]],street,{windowSides:['east','south','north'],name:'Barre horizontale voisine'});
@@ -180,7 +181,7 @@ function dist(p,a,b){let d=b.clone().sub(a);let t=THREE.MathUtils.clamp(p.clone(
 function wallPenalty(p,w){const d=w.b.clone().sub(w.a),l=d.length();if(l<1e-6)return 0;d.divideScalar(l);const q=p.clone().sub(w.a);const u=q.dot(d),v=q.x*(-d.y)+q.y*d.x;const ex=Math.max(-u,0,u-l),ez=Math.max(Math.abs(v)-w.t/2,0);const signed=(ex||ez)?Math.hypot(ex,ez):-Math.min(u,l-u,w.t/2-Math.abs(v));return Math.max(0,.10-signed)}
 function valid(p){if(!polys.some(poly=>inside(p,poly)||poly.some((a,i)=>dist(p,a,poly[(i+1)%poly.length])<.20)))return false;return !walls.some(w=>wallPenalty(p,w)>0)}
 // Viewer pose is in tracking space; transform through the rig exactly once.
-function headOffset(){if(!renderer.xr.isPresenting||!trackedPose)return new THREE.Vector3();const p=trackedPose.position;return new THREE.Vector3(p.x,0,p.z).applyAxisAngle(new THREE.Vector3(0,1,0),yaw)}
+function headOffset(){const p=trackedPose?.position;if(!renderer.xr.isPresenting||!p||!Number.isFinite(p.x)||!Number.isFinite(p.z))return new THREE.Vector3();return new THREE.Vector3(p.x,0,p.z).applyAxisAngle(new THREE.Vector3(0,1,0),yaw)}
 function headWorld(){const o=headOffset();return new THREE.Vector2(rig.position.x+o.x,rig.position.z+o.z)}
 function recenter(){const p=pos(plan.spawn),o=headOffset();rig.position.x=p.x-o.x;rig.position.z=p.y-o.z;recenterPending=false;}
 function walk(dx,dz){if(!dx&&!dz)return;let p=headWorld();
@@ -193,9 +194,9 @@ function rotateVR(delta){const before=headOffset();yaw+=delta;rig.rotation.y=yaw
 function nextApartment(){choice.selectedIndex=(choice.selectedIndex+1)%choice.options.length;load(choice.value);showHelp();}
 function axisPair(axes){let best=[0,0],mag=0;for(let i=0;i+1<axes.length;i+=2){const x=Number(axes[i])||0,y=Number(axes[i+1])||0;const m=x*x+y*y;if(m>=mag){mag=m;best=[x,y];}}return best.map(v=>Math.abs(v)>.15?v:0);}
 function pressed(g,i){return !!(g.buttons[i]?.pressed||g.buttons[i]?.value>.7);}
-function exitVR(){if(exitPending)return;exitPending=true;renderer.xr.getSession()?.end().catch(e=>{exitPending=false;status.textContent='Erreur de sortie VR : '+e.message;});}
+function exitVR(){const session=renderer.xr.getSession();if(exitPending||!session)return;exitPending=true;session.end().catch(e=>{exitPending=false;status.textContent='Erreur de sortie VR : '+e.message;});}
 let bothSince=0;
-function xrControls(session,time){let left=[0,0],right=[0,0],unknown=[0,0],lt=false,rt=false,hasRight=false;
+function xrControls(session,time){if(!session?.inputSources)return [0,0];let left=[0,0],right=[0,0],unknown=[0,0],lt=false,rt=false,hasRight=false;
  for(const source of session.inputSources){const g=source.gamepad;if(!g||source.targetRayMode!=='tracked-pointer')continue;const axes=axisPair(g.axes);const hand=source.handedness;const last=prevButtons.get(source)||[];const now=Array.from(g.buttons,(_,i)=>pressed(g,i));const edge=i=>now[i]&&!last[i];prevButtons.set(source,now);
  if(hand==='left'){left=axes;lt=now[0];if(edge(4))nextApartment();if(edge(5))showHelp();}
  else if(hand==='right'){right=axes;hasRight=true;rt=now[0];if(edge(4)){reset();showHelp();}if(edge(5))exitVR();if(edge(3))nextApartment();if(edge(0))showHelp();}
@@ -211,7 +212,25 @@ document.querySelector('#view').onclick=e=>{if(renderer.xr.isPresenting)return;i
 const cn=renderer.domElement;cn.addEventListener('click',()=>{if(!renderer.xr.isPresenting&&!overhead&&matchMedia('(pointer:fine)').matches)cn.requestPointerLock?.()});document.addEventListener('mousemove',e=>{if(document.pointerLockElement===cn&&!overhead){yaw-=e.movementX*.0022;pitch=THREE.MathUtils.clamp(pitch-e.movementY*.0022,-1.45,1.45)}});let drag=null;cn.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){drag=[e.clientX,e.clientY];cn.setPointerCapture(e.pointerId)}});cn.addEventListener('pointermove',e=>{if(drag&&!overhead){yaw-=(e.clientX-drag[0])*.005;pitch=THREE.MathUtils.clamp(pitch-(e.clientY-drag[1])*.005,-1.45,1.45);drag=[e.clientX,e.clientY]}});cn.addEventListener('pointerup',()=>drag=null);cn.addEventListener('pointercancel',()=>drag=null);window.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;keys[e.key.toLowerCase()]=true;if(e.key.startsWith('Arrow'))e.preventDefault()});window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);window.addEventListener('blur',()=>keys={});for(const b of document.querySelectorAll('[data-key]')){b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys[b.dataset.key]=true};b.onpointerup=b.onpointercancel=()=>keys[b.dataset.key]=false}
 renderer.xr.addEventListener('sessionstart',()=>{document.exitPointerLock?.();trackedPose=null;exitPending=false;prevButtons=new WeakMap();bothSince=0;snapReady=true;reset();showHelp();});renderer.xr.addEventListener('sessionend',()=>{trackedPose=null;recenterPending=false;helpPanel.visible=false;exitPending=false;reset();});window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 let last=0;renderer.setAnimationLoop((time,frame)=>{let dt=Math.min(.05,Math.max(0,(time-last)/1000));last=time;if(!overhead){let x=0,z=0;let angle=yaw;
- if(renderer.xr.isPresenting){const ref=renderer.xr.getReferenceSpace();const pose=frame&&ref?frame.getViewerPose(ref):null;if(pose){trackedPose=pose.transform;if(recenterPending)recenter();[x,z]=xrControls(renderer.xr.getSession(),time);rig.rotation.y=yaw;const o=trackedPose.orientation;const q=new THREE.Quaternion(o.x,o.y,o.z,o.w);const dir=new THREE.Vector3(0,0,-1).applyQuaternion(q);if(Math.hypot(dir.x,dir.z)>.1)angle=yaw+Math.atan2(-dir.x,-dir.z);else angle=yaw;}helpPanel.visible=performance.now()<vrHelpUntil;
+ if(renderer.xr.isPresenting){
+   const ref=renderer.xr.getReferenceSpace(),session=renderer.xr.getSession();
+   let pose=null;
+   if(frame&&ref&&session&&!exitPending){try{pose=frame.getViewerPose(ref);}catch(e){/* Tracking or session temporarily unavailable. */}}
+   const transform=pose?.transform;
+   const p=transform?.position, o=transform?.orientation;
+   if(p&&[p.x,p.y,p.z].every(Number.isFinite)&&session&&!exitPending){
+     // Copy the current frame's pose before processing controls. Never dereference a cleared global pose.
+     trackedPose={position:{x:p.x,y:p.y,z:p.z}};
+     const orientation=o&&[o.x,o.y,o.z,o.w].every(Number.isFinite)?new THREE.Quaternion(o.x,o.y,o.z,o.w):null;
+     if(recenterPending)recenter();
+     [x,z]=xrControls(session,time);
+     if(renderer.xr.isPresenting&&!exitPending){
+       if(recenterPending)recenter();
+       rig.rotation.y=yaw;angle=yaw;
+       if(orientation&&orientation.lengthSq()>1e-8){const dir=new THREE.Vector3(0,0,-1).applyQuaternion(orientation.normalize());if(Math.hypot(dir.x,dir.z)>.1)angle=yaw+Math.atan2(-dir.x,-dir.z);}
+     }else{x=0;z=0;}
+   }else{trackedPose=null;}
+   helpPanel.visible=renderer.xr.isPresenting&&!exitPending&&performance.now()<vrHelpUntil;
  }else{rig.rotation.y=yaw;camera.rotation.x=pitch;helpPanel.visible=false;x=(keys.d||keys.arrowright?1:0)-(keys.a||keys.q||keys.arrowleft?1:0);z=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.z||keys.arrowup?1:0);}
  const l=Math.max(1,Math.hypot(x,z));x/=l;z/=l;let speed=1.35;walk((x*Math.cos(angle)+z*Math.sin(angle))*speed*dt,(-x*Math.sin(angle)+z*Math.cos(angle))*speed*dt);
  }renderer.render(scene,camera)});
