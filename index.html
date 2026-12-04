@@ -47,6 +47,14 @@ function volume(poly,base,height,material,parent=buildingContext){
   const obj=new THREE.Mesh(geo,material);obj.rotation.x=-Math.PI/2;obj.position.y=base;parent.add(obj);return obj;
 }
 function bounds(poly){const q=poly.map(pos);return [Math.min(...q.map(p=>p.x)),Math.max(...q.map(p=>p.x)),Math.min(...q.map(p=>p.y)),Math.max(...q.map(p=>p.y))]}
+function worldPrism(points,base,height,material,parent=buildingContext){
+  const shape=new THREE.Shape(points.map(p=>new THREE.Vector2(p[0],-p[1])));
+  const geo=new THREE.ExtrudeGeometry(shape,{depth:height,bevelEnabled:false});
+  const obj=new THREE.Mesh(geo,material);obj.rotation.x=-Math.PI/2;obj.position.y=base;parent.add(obj);return obj;
+}
+function polyCenter(points){let x=0,z=0;for(const [a,b] of points){x+=a;z+=b}return [x/points.length,z/points.length]}
+function polyBounds(points){return [Math.min(...points.map(p=>p[0])),Math.max(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[1]))]}
+
 function contextBox(x,y,z,a,b,c,m,rot=0){return meshBox(x,y,z,a,b,c,m,buildingContext,rot)}
 function contextSegment(pa,pb,base,height,t,m){const a=pos(pa),b=pos(pb),d=b.clone().sub(a);if(d.length()<.001)return;contextBox((a.x+b.x)/2,base+height/2,(a.y+b.y)/2,d.length(),height,t,m,-Math.atan2(d.y,d.x))}
 // Show facade windows and recessed loggias on the approximate repeated floors.
@@ -86,19 +94,31 @@ function addNeighborBuilding(cx,cz,w,d,street,{floors=5,windowSides=['north','so
   meshBox(cx,street+floors*STOREY-SLAB/2,cz,w,SLAB,d,BM.concrete,group);
   return group;
 }
+function addNeighborFootprint(points,street,{floors=5,windowSides=['north','south','east','west'],name=''}={}){
+  const group=new THREE.Group(); if(name)group.name=name; buildingContext.add(group);
+  const [cx,cz]=polyCenter(points), [minX,maxX,minZ,maxZ]=polyBounds(points);
+  for(let i=0;i<floors;i++){const base=street+i*STOREY;worldPrism(points,base-SLAB,SLAB,BM.concrete,group);worldPrism(points,base,CLEAR,BM.facade,group);facadeWindowsRect(cx,cz,maxX-minX,maxZ-minZ,base,windowSides);}
+  worldPrism(points,street+floors*STOREY-SLAB,SLAB,BM.concrete,group);
+  return group;
+}
 function addSurroundings(street,minX,maxX,minZ,maxZ){
   const tPoly=plan.terrace.map(pos), tMinX=Math.min(...tPoly.map(p=>p.x)), tMaxX=Math.max(...tPoly.map(p=>p.x)), tMinZ=Math.min(...tPoly.map(p=>p.y)), tMaxZ=Math.max(...tPoly.map(p=>p.y)), tCx=(tMinX+tMaxX)/2, tCz=(tMinZ+tMaxZ)/2;
   if(plan.name.startsWith('B43')){
-    addNeighborBuilding(tMaxX+6.8,tCz-7.0,10.2,16.5,street,{windowSides:['west','south'],balconySides:['south'],name:'Bâtiment voisin côté droit'});
-    addNeighborBuilding(tCx-10.5,tMinZ-14.5,14.0,11.0,street,{windowSides:['south'],name:'Volume lointain face loggia'});
+    // Encadré de repérage : bâtiment principal sélectionné à droite, barre horizontale à gauche, petit volume au-dessus.
+    addNeighborFootprint([[tMinX-12.8,tCz-1.9],[tMinX-3.8,tCz-1.9],[tMinX-3.8,tCz+3.5],[tMinX-12.8,tCz+3.5]],street,{windowSides:['east','south','north'],name:'Barre horizontale voisine'});
+    addNeighborFootprint([[tMinX-8.1,tMinZ-8.7],[tMinX-4.4,tMinZ-8.7],[tMinX-4.4,tMinZ-5.0],[tMinX-8.1,tMinZ-5.0]],street,{windowSides:['south','east'],name:'Petit bâtiment nord-ouest'});
   }else if(plan.name.startsWith('B21')){
-    addNeighborBuilding(tMinX-8.8,tCz,10.8,17.0,street,{windowSides:['east'],balconySides:['east'],name:'Bâtiment en vis-à-vis de la loggia'});
-    addNeighborBuilding(tMinX-17.0,tMinZ-8.5,9.5,12.5,street,{windowSides:['east','south'],name:'Bâtiment secondaire'});
+    // Encadré de repérage : bâtiment sélectionné à droite, autre barre horizontale à gauche.
+    addNeighborFootprint([[tMinX-12.5,tCz-2.1],[tMinX-4.0,tCz-2.1],[tMinX-4.0,tCz+3.4],[tMinX-12.5,tCz+3.4]],street,{windowSides:['east','south','north'],name:'Barre horizontale voisine'});
   }else if(plan.name.startsWith('C201')){
-    addNeighborBuilding(tMaxX+7.5,tCz,11.5,18.0,street,{windowSides:['west'],balconySides:['west'],name:'Bâtiment avec terrasses face à la loggia'});
-    addNeighborBuilding(tCx-11.0,tMinZ-11.5,13.0,10.5,street,{windowSides:['south'],name:'Bâtiment latéral'});
+    // Encadré de site : groupe de trois bâtiments au nord-ouest et un autre bloc à l'est de l'immeuble sélectionné.
+    addNeighborFootprint([[minX-10.8,minZ-9.8],[minX-4.5,minZ-11.0],[minX-3.8,minZ-6.4],[minX-9.6,minZ-5.1]],street,{windowSides:['south','east'],name:'Bâtiment nord-ouest 1'});
+    addNeighborFootprint([[minX-3.7,minZ-10.8],[minX+1.2,minZ-11.6],[minX+1.9,minZ-7.0],[minX-2.9,minZ-6.2]],street,{windowSides:['south','west','east'],name:'Bâtiment nord-ouest 2'});
+    addNeighborFootprint([[minX-10.4,minZ-4.8],[minX-5.6,minZ-4.2],[minX-5.0,minZ-.2],[minX-11.1,minZ-.8]],street,{windowSides:['east','north'],name:'Bâtiment sud-ouest'});
+    addNeighborFootprint([[maxX+3.4,minZ-2.4],[maxX+11.8,minZ-3.1],[maxX+12.0,maxZ+1.0],[maxX+8.8,maxZ+1.0],[maxX+8.8,maxZ-2.4],[maxX+3.4,maxZ-2.4]],street,{windowSides:['west','north'],name:'Bâtiment est'});
   }
 }
+
 function createBuildingContext(){
   buildingContext=new THREE.Group();buildingContext.name='Immeuble RDC + 4 et environnement indicatif';root.add(buildingContext);
   const level=plan.level;
@@ -153,7 +173,7 @@ function createBuildingContext(){
 }
 
 function dispose(node){node.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o===ceiling)o.material.dispose()})}
-function load(n){plan=DATA[n];scene.remove(root);dispose(root);root=new THREE.Group();furniture=new THREE.Group();root.add(furniture);scene.add(root);walls=[];polys=[];floor(plan.inside,M.floor);floor(plan.terrace,M.tile);const cp=plan.inside.map(pos);ceiling=new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(cp.map(p=>new THREE.Vector2(p.x,-p.y)))),new THREE.MeshStandardMaterial({color:0xf8f7f2,side:THREE.DoubleSide}));ceiling.rotation.x=-Math.PI/2;ceiling.position.y=2.5;root.add(ceiling);for(const w of plan.walls)wall(w);for(const [x0,z0,x1,z1] of plan.soffits){const a=pos([x0,z0]),b=pos([x1,z1]);meshBox((a.x+b.x)/2,2.40,(a.y+b.y)/2,b.x-a.x,.20,b.y-a.y,M.wall).name='soffite';}for(const f of plan.furniture)addFurniture(f);createBuildingContext();furniture.visible=showFurniture;overhead=false;reset();status.textContent=(plan.name.startsWith('B43')?'R+4 · loggia à 11,55 m':'R+2 · loggia à 5,85 m')+' au-dessus du sol (hypothèse). '+plan.note+' Immeuble, rue et bâtiments voisins schématiques.'}
+function load(n){plan=DATA[n];scene.remove(root);dispose(root);root=new THREE.Group();furniture=new THREE.Group();root.add(furniture);scene.add(root);walls=[];polys=[];floor(plan.inside,M.floor);floor(plan.terrace,M.tile);const cp=plan.inside.map(pos);ceiling=new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(cp.map(p=>new THREE.Vector2(p.x,-p.y)))),new THREE.MeshStandardMaterial({color:0xf8f7f2,side:THREE.DoubleSide}));ceiling.rotation.x=-Math.PI/2;ceiling.position.y=2.5;root.add(ceiling);for(const w of plan.walls)wall(w);for(const [x0,z0,x1,z1] of plan.soffits){const a=pos([x0,z0]),b=pos([x1,z1]);meshBox((a.x+b.x)/2,2.40,(a.y+b.y)/2,b.x-a.x,.20,b.y-a.y,M.wall).name='soffite';}for(const f of plan.furniture)addFurniture(f);createBuildingContext();furniture.visible=showFurniture;overhead=false;reset();status.textContent=(plan.name.startsWith('B43')?'R+4 · loggia à 11,55 m':'R+2 · loggia à 5,85 m')+' au-dessus du sol (hypothèse). '+plan.note+' Immeuble, rue et bâtiments voisins schématiques d’après les encadrés de repérage.'}
 function reset(){if(renderer.xr.isPresenting)recenterPending=true;const p=pos(plan.spawn);rig.position.set(p.x,0,p.y);yaw=choice.value.startsWith('B21')?Math.PI/2:0;pitch=0;rig.rotation.y=yaw;camera.position.set(0,renderer.xr.isPresenting?0:1.65,0);camera.rotation.set(0,0,0);overhead=false;if(ceiling)ceiling.visible=true;root.children.filter(o=>o.name==='soffite').forEach(o=>o.visible=true);if(buildingContext)buildingContext.visible=true;document.querySelector('#view').textContent='Vue du dessus'}
 function inside(p,poly){let ok=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a.y>p.y)!=(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)ok=!ok}return ok}
 function dist(p,a,b){let d=b.clone().sub(a);let t=THREE.MathUtils.clamp(p.clone().sub(a).dot(d)/d.lengthSq(),0,1);return p.distanceTo(a.clone().addScaledVector(d,t))}
